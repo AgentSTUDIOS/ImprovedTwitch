@@ -4,7 +4,7 @@ A Tampermonkey userscript for a cleaner Twitch chat. It checks new chat messages
 
 ## Demo
 
-The looping GIF compares the same sample chat before and after filtering. It is an illustrative UI demo, not a recording of a live Twitch chat.
+![Main menu](assets/screenshot1.png)
 
 ![ImprovedTwitch — before and after chat filtering](assets/improvedtwitch-demo.gif)
 
