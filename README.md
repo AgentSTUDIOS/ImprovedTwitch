@@ -94,4 +94,5 @@ ImprovedTwitch/
 ├── LICENSE
 └── assets/
     └── improvedtwitch-demo.gif
+    └── screenshot1.png
 ```
