@@ -63,7 +63,7 @@ Settings are stored in browser `localStorage`, with a cookie fallback. The **EN 
 | Hide links / `@mentions` | Off |
 | Language and user lists | Empty |
 
-When the repeat limit is exceeded within the memory window, repeated messages are hidden and the first occurrence stays visible. The internal-repeat limit applies to repetitions inside a single message.
+![settings demo](assets/demo2.gif)
 
 ## Privacy and limitations
 
@@ -84,7 +84,9 @@ This repository is distributed under the MIT License; see [`LICENSE`](LICENSE). 
 ImprovedTwitch/
 ├── README.md
 ├── LICENSE
+├── ImprovedTwitch.js
 └── assets/
-    └── improvedtwitch-demo.gif
+    ├── demo1.gif
+    ├── demo2.gif
     └── screenshot1.png
 ```
