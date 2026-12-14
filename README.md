@@ -29,7 +29,7 @@ The looping GIF compares the same sample chat before and after filtering. It is 
 
 1. Install the **Tampermonkey** browser extension.
 2. Open its dashboard and choose **Create a new script…**.
-3. Delete the template text and paste the complete ImprovedTwitch userscript source.
+3. Delete the template text and paste the [`ImprovedTwitch`](ImprovedTwitch.js)
 4. Save the script (`Ctrl+S` / `Cmd+S`).
 5. Open or refresh a Twitch channel page at `https://www.twitch.tv/`.
 6. Click the shield button beside the chat input to open the settings.
