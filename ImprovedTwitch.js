@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Twitch Smart Anti-Spam & Anti-Caps
+// @name         ImprovedTwitch
 // @namespace    http://tampermonkey.net/
-// @version      12.0
+// @version      1.1
 // @description  Smart spam, repetition, flood, caps, emote-only & language filter for Twitch chat (with 7TV support & EN/RU UI)
 // @match        https://www.twitch.tv/*
 // @grant        none
@@ -93,6 +93,7 @@
         blockLowVariety: true,      // Block messages with < 3 unique chars per 5-char window
         blockSelfRepeat: true,      // Block internal self-repetitions inside a message
         logToConsole: true,         // Log hidden messages to DevTools console
+        showMessageRate: false,     // 10-second chat rate, independent of filtering
         ignoreLinks: false,         // Hide messages containing URLs
         ignoreMentions: false,      // Hide messages containing @mentions
         emoteOnlyMode: 'off',       // Emote-only messages mode: 'off' | 'hide' | 'ignore' | 'only'
@@ -100,6 +101,8 @@
         timeWindowSec: 60,          // Chat memory time window in seconds
         similarityPercent: 80,      // Message similarity threshold in percent
         maxInternalRepeats: 2,      // Max repeats inside a single message (blocks on 3rd)
+        maxSameEmoji: 5,             // Hide at this count; 0 disables the check
+        textBlacklist: '',          // One banned text fragment per line
         blacklist: '',              // Users to always hide (newline/comma separated)
         whitelist: '',              // Users to always show (only these if non-empty)
         graylist: '',               // Users exempt from ALL filtering
@@ -110,12 +113,15 @@
     // === I18N DICTIONARY (EN / RU) ===
     const I18N = {
         en: {
-            title: '🛡️ Anti-Spam',
+            title: '🛡️ ImprovedTwitch v1.1',
             saved: '✓ Saved',
             antiCaps: 'Anti-Caps + Capitalize',
-            lowVar: 'Char flood (<3/5)',
+            lowVar: 'Character flood',
             selfRep: 'Self-repeats in message',
             logConsole: 'Log to F12 console',
+            messageRate: 'Messages/sec (10 sec)',
+            rateUnit: 'msg/s',
+            rateTitle: 'Average messages per second over the last 10 seconds; hidden messages excluded while filtering is enabled',
             ignoreLinks: 'Ignore messages with links',
             ignoreMentions: 'Ignore @mentions',
             emoteModeLabel: 'Emote-only (7TV):',
@@ -125,8 +131,12 @@
             emoteModeOnly: 'Show ONLY them',
             maxRepChat: 'Max chat repeats:',
             maxRepIn: 'Max internal repeats:',
+            maxSameEmoji: 'Same emoji limit (0 = off):',
             simThresh: 'Similarity threshold (%):',
             chatMem: 'Chat memory (sec):',
+            textBlacklist: 'Text Blacklist',
+            textBlacklistHint: 'One word or phrase per line. Matches anywhere, ignoring case.',
+            textBlacklistPlaceholder: 'word or phrase\nanother phrase',
             blacklist: 'User Blacklist',
             whitelist: 'User Whitelist (only them)',
             graylist: 'User Graylist (no filters)',
@@ -152,7 +162,9 @@
             reasonSim: (p) => `Similarity ${p}%`,
             reasonFlood: (c) => `Flood: "${c}"`,
             reasonSelfRep: (u, n) => `Self-repeat: "${u}" x${n}`,
+            reasonEmojiRepeat: (emoji, n) => `Repeated emoji: "${emoji}" x${n}`,
             reasonBlacklist: 'User blacklist',
+            reasonTextBlacklist: (text) => `Text blacklist: "${text}"`,
             reasonWhitelist: 'Not in user whitelist',
             reasonLink: 'Contains link',
             reasonMention: 'Contains @mention',
@@ -160,15 +172,18 @@
             reasonEmoteOnly: 'Not emote-only',
             reasonLangBlack: (l, c) => `Lang blacklist (${l}: "${c}")`,
             reasonLangWhite: (c) => `Letter not in allowed alphabets ("${c}")`,
-            initLog: '🛡️ Smart Anti-Spam 12.0 activated!'
+            initLog: '🛡️ ImprovedTwitch v1.1 activated!'
         },
         ru: {
-            title: '🛡️ Анти-Спам',
+            title: '🛡️ ImprovedTwitch v1.1',
             saved: '✓ Сохранено',
             antiCaps: 'Анти-Капс + Заглавная',
-            lowVar: 'Флуд буквами (<3/5)',
+            lowVar: 'Флуд буквами',
             selfRep: 'Самоповторы в сообщении',
             logConsole: 'Логировать в консоль F12',
+            messageRate: 'Сообщений/сек (10 сек)',
+            rateUnit: 'сообщ/с',
+            rateTitle: 'Среднее число сообщений в секунду за последние 10 секунд; скрытые не учитываются при включённом фильтре',
             ignoreLinks: 'Игнорировать ссылки',
             ignoreMentions: 'Игнорировать упоминания @',
             emoteModeLabel: 'Только смайлы (7TV):',
@@ -178,8 +193,12 @@
             emoteModeOnly: 'Только они',
             maxRepChat: 'Макс. повторов в чате:',
             maxRepIn: 'Макс. повторов внутри:',
+            maxSameEmoji: 'Одинаковые эмодзи (0 = выкл):',
             simThresh: 'Порог схожести (%):',
             chatMem: 'Память чата (сек):',
+            textBlacklist: 'Чёрный список текста',
+            textBlacklistHint: 'Одно слово или фраза на строку. Совпадение в любой части сообщения, без учёта регистра.',
+            textBlacklistPlaceholder: 'слово или фраза\nдругая фраза',
             blacklist: 'Чёрный список юзеров',
             whitelist: 'Белый список юзеров',
             graylist: 'Серый список (без фильтров)',
@@ -205,7 +224,9 @@
             reasonSim: (p) => `Схожесть ${p}%`,
             reasonFlood: (c) => `Флуд: "${c}"`,
             reasonSelfRep: (u, n) => `Самоповтор: "${u}" x${n}`,
+            reasonEmojiRepeat: (emoji, n) => `Повтор эмодзи: "${emoji}" x${n}`,
             reasonBlacklist: 'Чёрный список юзеров',
+            reasonTextBlacklist: (text) => `Чёрный список текста: "${text}"`,
             reasonWhitelist: 'Не в белом списке юзеров',
             reasonLink: 'Содержит ссылку',
             reasonMention: 'Содержит @упоминание',
@@ -213,7 +234,7 @@
             reasonEmoteOnly: 'Содержит текст (режим смайлов)',
             reasonLangBlack: (l, c) => `Чёрный список языков (${l}: "${c}")`,
             reasonLangWhite: (c) => `Буквы нет в разрешённых алфавитах ("${c}")`,
-            initLog: '🛡️ Умный анти-спам 12.0 активирован!'
+            initLog: '🛡️ ImprovedTwitch v1.1 активирован!'
         }
     };
 
@@ -270,13 +291,16 @@
             config.blockLowVariety = menu.querySelector('#twas-lowvar')?.checked ?? config.blockLowVariety;
             config.blockSelfRepeat = menu.querySelector('#twas-selfrep')?.checked ?? config.blockSelfRepeat;
             config.logToConsole = menu.querySelector('#twas-log')?.checked ?? config.logToConsole;
+            config.showMessageRate = menu.querySelector('#twas-rate')?.checked ?? config.showMessageRate;
             config.ignoreLinks = menu.querySelector('#twas-links')?.checked ?? config.ignoreLinks;
             config.ignoreMentions = menu.querySelector('#twas-mentions')?.checked ?? config.ignoreMentions;
             config.emoteOnlyMode = menu.querySelector('#twas-emote-mode')?.value ?? config.emoteOnlyMode;
             config.maxRepeats = getNum('#twas-maxrep', config.maxRepeats, 1, 20);
             config.maxInternalRepeats = getNum('#twas-intrep', config.maxInternalRepeats, 1, 10);
+            config.maxSameEmoji = getNum('#twas-emoji-limit', config.maxSameEmoji, 0, 100);
             config.similarityPercent = getNum('#twas-sim', config.similarityPercent, 50, 100);
             config.timeWindowSec = getNum('#twas-time', config.timeWindowSec, 10, 600);
+            config.textBlacklist = menu.querySelector('#twas-text-blacklist')?.value ?? config.textBlacklist;
             config.blacklist = menu.querySelector('#twas-blacklist')?.value ?? config.blacklist;
             config.whitelist = menu.querySelector('#twas-whitelist')?.value ?? config.whitelist;
             config.graylist = menu.querySelector('#twas-graylist')?.value ?? config.graylist;
@@ -304,11 +328,38 @@
     const hiddenElements = new Set();
     let hiddenCount = 0;
     let currentChatContainer = null;
+    let rateTimes = [];
+    const rateSeen = new WeakSet();
+    let ratePath = location.pathname;
+
+    function updateMessageRate() {
+        const now = Date.now();
+        let expired = 0;
+        while (expired < rateTimes.length && rateTimes[expired].time <= now - 10000) expired++;
+        if (expired) rateTimes.splice(0, expired);
+        const el = document.getElementById('tw-antispam-rate');
+        if (!el) return;
+        el.style.display = config.showMessageRate ? 'inline-block' : 'none';
+        if (config.showMessageRate) {
+            // Keep each event for the whole window, but exclude messages hidden
+            // by the filter, including ones hidden retroactively as repeats.
+            const count = rateTimes.reduce((sum, event) =>
+                sum + (config.enabled && hiddenElements.has(event.element) ? 0 : 1), 0);
+            el.textContent = `${(count / 10).toFixed(1)} ${t().rateUnit}`;
+            el.title = t().rateTitle;
+        }
+    }
     let chatObserver = null;
 
     function parseList(str) {
         return new Set(String(str || '').split(/[\n,;\s]+/).map(s => s.trim().toLowerCase()).filter(Boolean));
     }
+    function parseTextBlacklist(value) {
+        return String(value || '').split(/\r?\n/)
+            .map(text => text.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase())
+            .filter(Boolean);
+    }
+    let parsedTextBlacklist = parseTextBlacklist(config.textBlacklist);
     let parsedBlacklist = parseList(config.blacklist);
     let parsedWhitelist = parseList(config.whitelist);
     let parsedGraylist = parseList(config.graylist);
@@ -372,6 +423,9 @@
         clone.querySelectorAll(UI_SELECTORS).forEach(el => el.remove());
 
         // Check if message has any Twitch/7TV/BTTV/FFZ emote elements or Unicode emojis
+        // Unicode emoji in text and in emoji images; ordinary Twitch/7TV emote names are ignored.
+        const emojiText = clone.textContent + ' ' + Array.from(clone.querySelectorAll('img'))
+            .map(img => img.getAttribute('alt') || '').join(' ');
         const hasEmoteNodes = clone.querySelector(EMOTE_SELECTORS) !== null;
         const hasUnicodeEmoji = /\p{Extended_Pictographic}/u.test(clone.textContent);
         const hasAnyEmote = hasEmoteNodes || hasUnicodeEmoji;
@@ -380,6 +434,12 @@
         const textOnly = clone.cloneNode(true);
         textOnly.querySelectorAll(EMOTE_AND_SPECIAL_SELECTORS).forEach(el => el.remove());
         const rawWithoutEmotes = textOnly.textContent.replace(/^:\s*/, '');
+
+        // Preserve word boundaries while excluding links and mentions.
+        const textForLetterRepeat = rawWithoutEmotes
+            .replace(new RegExp(URL_REGEX.source, 'gi'), ' ')
+            .replace(/@[\wа-яёА-ЯЁ]+/g, ' ')
+            .normalize('NFC');
 
         // Check if nothing remains after removing emotes, Unicode emojis, and whitespace
         const textLeftover = rawWithoutEmotes.replace(/[\p{Extended_Pictographic}\u200d\ufe0f\s]/gu, '');
@@ -398,7 +458,7 @@
         });
         const signature = clone.textContent.replace(/^:\s*/, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-        return { signature, pureText, isEmoteOnly };
+        return { signature, pureText, isEmoteOnly, textForLetterRepeat, emojiText };
     }
 
     // Check message letters against Language Blacklist and Language Whitelist
@@ -443,31 +503,143 @@
         return null;
     }
 
-    // Check if any 5-character sliding window has fewer than 3 unique characters
-    function findLowVarietyChunk(pureText) {
-        if (pureText.length < 5) return null;
-        for (let i = 0; i <= pureText.length - 5; i++) {
-            const chunk = pureText.slice(i, i + 5);
-            if (new Set(chunk).size < 3) return chunk;
+    // Count Unicode emoji graphemes across the entire message, not just consecutive ones.
+    function findRepeatedEmoji(text, limit) {
+        if (!Number.isFinite(limit) || limit <= 0) return null;
+        const emojiPattern = /\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*/gu;
+        const emojis = text.match(emojiPattern) || [];
+        const counts = new Map();
+        for (const emoji of emojis) {
+            const key = emoji.replace(/\uFE0F/g, '');
+            const count = (counts.get(key) || 0) + 1;
+            if (count >= limit) return { emoji, count };
+            counts.set(key, count);
         }
         return null;
     }
 
-    // Detect self-repetitions within a single message
+    // Detect long low-variety letter floods, including imperfect repetitions.
+    function findLowVarietyChunk(text) {
+        const words = text.normalize('NFC').toLowerCase().match(/\p{L}+/gu) || [];
+        const windowSize = 13;
+        for (const word of words) {
+            const chars = Array.from(word);
+            // Long Cyrillic keyboard mashes can use many different characters,
+            // so low character variety alone is insufficient. Require several
+            // unusual letter pairs including at least one repeated pair.
+            if (chars.length >= windowSize && /^[а-яё]+$/u.test(word)) {
+                const unusual = new Map();
+                for (let i = 0; i < chars.length - 1; i++) {
+                    const pair = chars[i] + chars[i + 1];
+                    if (/^(?:щз|зщ|шщ|щш|щщ|зз|вщ|щв|шз|зш)$/u.test(pair)) {
+                        unusual.set(pair, (unusual.get(pair) || 0) + 1);
+                    }
+                }
+                const total = [...unusual.values()].reduce((sum, count) => sum + count, 0);
+                if (total >= 3 && [...unusual.values()].some(count => count >= 2)) {
+                    return chars.slice(0, 30).join('');
+                }
+            }
+            // English keyboard mash: repeated unlikely pairs or a long run
+            // along a keyboard row. Restrict this to long single words.
+            if (chars.length >= windowSize && /^[a-z]+$/u.test(word)) {
+                const unusual = new Map();
+                for (let i = 0; i < word.length - 1; i++) {
+                    const pair = word.slice(i, i + 2);
+                    if (/^(?:qz|zq|qx|xq|qj|jq|qk|kq|qv|vq|qg|gq|qf|fq|wq|qw|zx|xj|jx|jj|vv)$/u.test(pair)) {
+                        unusual.set(pair, (unusual.get(pair) || 0) + 1);
+                    }
+                }
+                const total = [...unusual.values()].reduce((sum, count) => sum + count, 0);
+                const repeatedRarePair = total >= 3 && [...unusual.values()].some(count => count >= 2);
+                const rows = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+                let keyboardRun = false;
+                for (let i = 0; i <= word.length - 7 && !keyboardRun; i++) {
+                    const part = word.slice(i, i + 7);
+                    keyboardRun = rows.some(row => row.includes(part) || [...row].reverse().join('').includes(part));
+                }
+                if (repeatedRarePair || keyboardRun) return word.slice(0, 30);
+            }
+            if (chars.length < windowSize) continue;
+            for (let start = 0; start <= chars.length - windowSize; start++) {
+                const chunk = chars.slice(start, start + windowSize);
+                const counts = new Map();
+                const pairs = new Map();
+                for (let i = 0; i < chunk.length; i++) {
+                    counts.set(chunk[i], (counts.get(chunk[i]) || 0) + 1);
+                    if (i > 0) {
+                        const pair = chunk[i - 1] + chunk[i];
+                        pairs.set(pair, (pairs.get(pair) || 0) + 1);
+                    }
+                }
+                // At least 12 of 13 letters belong to four characters, and
+                // a two-letter fragment appears at least three times.
+                const topFour = [...counts.values()].sort((a, b) => b - a)
+                    .slice(0, 4).reduce((sum, count) => sum + count, 0);
+                const mostCommonPair = Math.max(0, ...pairs.values());
+                if (topFour >= 12 && mostCommonPair >= 3) return chunk.join('');
+            }
+        }
+        return null;
+    }
+
+    // Detect consecutive repeated fragments, words and phrases, plus dominant repeated words.
     function findSelfRepetition(pureText, signature) {
-        const maxRep = Math.max(1, config.maxInternalRepeats);
-        const m1 = pureText.match(new RegExp(`((.{2,}?)\\2{${maxRep},})`));
-        if (m1) return { unit: m1[2], count: Math.floor(m1[1].length / m1[2].length) };
-        const m2 = signature.match(new RegExp(`(?:^|\\s)((\\S+(?:\\s+\\S+)*?)(?:\\s+\\2){${maxRep},})(?=\\s|$)`));
-        if (m2) return { unit: m2[2], count: m2[1].split(m2[2]).length - 1 };
-        const words = signature.match(/[a-zA-Zа-яёА-ЯЁ0-9_]{3,}/g);
-        if (words && words.length > maxRep) {
-            const counts = new Map();
-            const totalLen = signature.replace(/\s+/g, '').length;
-            for (const w of words) {
-                const c = (counts.get(w) || 0) + 1;
-                counts.set(w, c);
-                if (c > maxRep && (w.length * c) / totalLen >= 0.4) return { unit: w, count: c };
+        const maxRep = Math.max(1, Number(config.maxInternalRepeats) || 2);
+        const required = maxRep + 1;
+        const normalized = signature.normalize('NFC').toLowerCase();
+        const words = normalized.match(/[\p{L}\p{N}_]+/gu) || [];
+
+        // Repeated glued-together fragments, e.g. HelloHelloHello or hahaha.
+        // Examine individual words to avoid manufacturing repeats across word boundaries.
+        const gluedPattern = new RegExp(`([\\p{L}\\p{N}]{2,32}?)\\1{${maxRep},}`, 'u');
+        for (const word of words) {
+            const match = word.slice(0, 1024).match(gluedPattern);
+            if (match) return { unit: match[1], count: Math.floor(match[0].length / match[1].length) };
+        }
+
+        // Also inspect text without emoji or emote nodes. Emoji inserted between
+        // every word can otherwise split a repeated phrase in the DOM signature.
+        const textWithoutEmoji = pureText.normalize('NFC').toLowerCase()
+            .replace(/[^\p{L}\p{N}]/gu, '')
+            .slice(0, 1024);
+        const repeatedText = textWithoutEmoji.match(gluedPattern);
+        if (repeatedText) {
+            return { unit: repeatedText[1], count: Math.floor(repeatedText[0].length / repeatedText[1].length) };
+        }
+
+        // Consecutive words or phrases, allowing punctuation between them.
+        const limit = Math.min(words.length, 256);
+        for (let start = 0; start < limit; start++) {
+            const maxUnit = Math.min(8, Math.floor((limit - start) / required));
+            for (let size = 1; size <= maxUnit; size++) {
+                let count = 1;
+                while (start + (count + 1) * size <= limit) {
+                    let same = true;
+                    for (let i = 0; i < size; i++) {
+                        if (words[start + i] !== words[start + count * size + i]) {
+                            same = false;
+                            break;
+                        }
+                    }
+                    if (!same) break;
+                    count++;
+                }
+                if (count >= required) {
+                    return { unit: words.slice(start, start + size).join(' '), count };
+                }
+            }
+        }
+
+        // Catch non-adjacent repeated words when they make up much of the message.
+        const counts = new Map();
+        const totalLen = words.reduce((sum, word) => sum + word.length, 0);
+        for (const word of words) {
+            if (word.length < 3) continue;
+            const count = (counts.get(word) || 0) + 1;
+            counts.set(word, count);
+            if (count >= required && (word.length * count) / totalLen >= 0.4) {
+                return { unit: word, count };
             }
         }
         return null;
@@ -517,19 +689,24 @@
 
     // === MAIN MESSAGE PROCESSOR ===
     function processMessageNode(node) {
-        if (!config.enabled) return;
         let msgElement = node;
         if (!node.classList?.contains('chat-line__message') && !node.classList?.contains('seventv-message')) {
             msgElement = node.querySelector?.('.chat-line__message, .seventv-message');
         }
-        if (!msgElement || msgElement.dataset.antispamProcessed) return;
+        if (!msgElement) return;
+        // Count each observed chat message once, before any filtering or graylist bypass.
+        if (config.showMessageRate && !rateSeen.has(msgElement)) {
+            rateSeen.add(msgElement);
+            rateTimes.push({ time: Date.now(), element: msgElement });
+        }
+        if (!config.enabled || msgElement.dataset.antispamProcessed) return;
         msgElement.dataset.antispamProcessed = 'true';
 
         // Run inside requestAnimationFrame so 7TV/BTTV/FFZ finish converting emote text into <img> tags before inspection
         requestAnimationFrame(() => {
             if (!config.enabled || msgElement.style.display === 'none') return;
 
-            const { signature, pureText, isEmoteOnly } = extractMessageData(msgElement);
+            const { signature, pureText, isEmoteOnly, textForLetterRepeat, emojiText } = extractMessageData(msgElement);
             if (!signature) return;
             const username = getUsername(msgElement);
             const userLower = username.toLowerCase();
@@ -546,6 +723,21 @@
             // 3. White list: if non-empty, hide everyone not on the white list
             if (parsedWhitelist.size > 0 && !parsedWhitelist.has(userLower)) {
                 hideMessage(msgElement, t().reasonWhitelist, username, signature);
+                return;
+            }
+
+            // Apply the emoji limit even when emote-only spam checks are bypassed.
+            const repeatedEmoji = findRepeatedEmoji(emojiText, Number(config.maxSameEmoji));
+            if (repeatedEmoji) {
+                hideMessage(msgElement, t().reasonEmojiRepeat(repeatedEmoji.emoji, repeatedEmoji.count), username, signature);
+                return;
+            }
+
+            // Text blacklist applies to message content, not the sender's username.
+            const normalizedSignature = signature.normalize('NFC').replace(/\s+/g, ' ').toLowerCase();
+            const blockedText = parsedTextBlacklist.find(text => normalizedSignature.includes(text));
+            if (blockedText) {
+                hideMessage(msgElement, t().reasonTextBlacklist(blockedText), username, signature);
                 return;
             }
 
@@ -581,9 +773,19 @@
                 return;
             }
 
-            // 8. Character flood check (< 3 unique chars per 5 letters)
+            // Hide messages with four or more consecutive identical letters.
+            const repeatedLetters = textForLetterRepeat.match(/(\p{L})\1{3,}/iu);
+            if (repeatedLetters) {
+                const reason = config.lang === 'ru'
+                    ? `Повтор букв: "${repeatedLetters[0]}"`
+                    : `Repeated letters: "${repeatedLetters[0]}"`;
+                hideMessage(msgElement, reason, username, signature);
+                return;
+            }
+
+            // 8. Character flood check (long low-variety letter sequences)
             if (config.blockLowVariety) {
-                const bad = findLowVarietyChunk(pureText);
+                const bad = findLowVarietyChunk(textForLetterRepeat);
                 if (bad) { hideMessage(msgElement, t().reasonFlood(bad), username, signature); return; }
             }
 
@@ -670,6 +872,10 @@
             #tw-antispam-btn svg { width: 18px; height: 18px; flex-shrink: 0; transition: fill .2s; }
             #tw-antispam-btn.active svg { fill: #00ff88; }
             #tw-antispam-btn.inactive svg { fill: #adadb8; opacity: .6; }
+            #tw-antispam-rate {
+                color: #dedee3; font-size: 11px; font-weight: 600;
+                white-space: nowrap; margin-left: 2px;
+            }
             #tw-antispam-badge {
                 background: #2f2f35; color: #dedee3; padding: 1px 5px;
                 border-radius: 10px; font-size: 11px; line-height: 1.2;
@@ -876,6 +1082,7 @@
         btn.title = config.enabled ? t().tooltipOn(hiddenCount) : t().tooltipOff;
         badge.textContent = hiddenCount;
         badge.style.display = hiddenCount > 0 ? 'inline-block' : 'none';
+        updateMessageRate();
     }
 
     // === INFO CONTENT (HTML per language) ===
@@ -891,7 +1098,7 @@
                • <b>Только они:</b> скрывает весь текст и оставляет в чате ТОЛЬКО смайловые сообщения.</p>
             <h3>🔤 Анти-Капс + Заглавная</h3>
             <p>Первая буква (RU/EN) делается заглавной, остальные — строчными. Смайлы 7TV, ссылки и @упоминания не изменяются.</p>
-            <h3>🌀 Флуд буквами (&lt;3 симв. на 5) и 🔁 Самоповторы</h3>
+            <h3>🌀 Флуд буквами и 🔁 Самоповторы</h3>
             <p>Блокирует затянутые крики (<code>ГОООООЛ</code>, <code>ХАХАХАХА</code>) и склеенные/повторяющиеся слова внутри одного сообщения (<code>ПриветПриветПривет</code>, <code>KEKW KEKW KEKW</code>).</p>
             <h3>🌐 Чёрный и Белый списки языков (13 языков)</h3>
             <p><b>Чёрный список:</b> скрывает сообщение при наличии букв выбранного языка.<br>
@@ -910,7 +1117,7 @@
                • <b>Show ONLY them:</b> hides all text messages and shows ONLY emote-only messages.</p>
             <h3>🔤 Anti-Caps + Capitalize</h3>
             <p>The first letter (EN/RU) is capitalized, the rest are lowercased. 7TV emotes, links, and @mentions are preserved as-is.</p>
-            <h3>🌀 Char Flood (&lt;3/5) &amp; 🔁 Self-Repeats</h3>
+            <h3>🌀 Char Flood &amp; 🔁 Self-Repeats</h3>
             <p>Blocks character flood (<code>GOOOOAL</code>, <code>HAHAHAHA</code>) and repeated words/emotes inside a single message (<code>HelloHelloHello</code>, <code>KEKW KEKW KEKW</code>).</p>
             <h3>🌐 Language Blacklist &amp; Whitelist (13 Languages)</h3>
             <p><b>Blacklist:</b> hides messages containing characters from selected languages.<br>
@@ -964,7 +1171,7 @@
         menu.querySelector('#twas-restore').title = ls.btnRestoreTitle;
         menu.querySelector('#twas-defaults').title = ls.btnResetTitle;
         menu.querySelector('#twas-lang-btn').textContent = config.lang.toUpperCase();
-        menu.querySelectorAll('.twas-textarea').forEach(ta => { ta.placeholder = ls.listPlaceholder; });
+        menu.querySelectorAll('.twas-textarea').forEach(ta => { ta.placeholder = ta.id === 'twas-text-blacklist' ? ls.textBlacklistPlaceholder : ls.listPlaceholder; });
         renderLanguageChips(menu);
 
         const infoTitle = document.getElementById('twas-info-title');
@@ -991,6 +1198,7 @@
                 <svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 15l-4-4 1.41-1.41L11 13.17l5.59-5.59L18 9l-7 7z"/></svg>
                 <span id="tw-antispam-badge" style="display:none">0</span>
             </button>
+            <span id="tw-antispam-rate" style="display:none"></span>
         `;
 
         // Insert into horizontal button row so it never wraps to a second line
@@ -1042,6 +1250,10 @@
                 <label class="twas-switch"><input type="checkbox" id="twas-selfrep" ${config.blockSelfRepeat ? 'checked' : ''}><span class="twas-slider"></span></label>
             </div>
             <div class="twas-row">
+                <span class="twas-text" data-for="twas-rate" data-i18n="messageRate"></span>
+                <label class="twas-switch"><input type="checkbox" id="twas-rate" ${config.showMessageRate ? 'checked' : ''}><span class="twas-slider"></span></label>
+            </div>
+            <div class="twas-row">
                 <span class="twas-text" data-for="twas-log" data-i18n="logConsole"></span>
                 <label class="twas-switch"><input type="checkbox" id="twas-log" ${config.logToConsole ? 'checked' : ''}><span class="twas-slider"></span></label>
             </div>
@@ -1065,6 +1277,7 @@
             <div class="twas-divider"></div>
             <div class="twas-row"><span class="twas-text" data-i18n="maxRepChat"></span><input type="number" id="twas-maxrep" class="twas-input" min="1" max="20" value="${config.maxRepeats}"></div>
             <div class="twas-row"><span class="twas-text" data-i18n="maxRepIn"></span><input type="number" id="twas-intrep" class="twas-input" min="1" max="10" value="${config.maxInternalRepeats}"></div>
+            <div class="twas-row"><span class="twas-text" data-i18n="maxSameEmoji"></span><input type="number" id="twas-emoji-limit" class="twas-input" min="0" max="100" value="${config.maxSameEmoji}"></div>
             <div class="twas-row"><span class="twas-text" data-i18n="simThresh"></span><input type="number" id="twas-sim" class="twas-input" min="50" max="100" step="5" value="${config.similarityPercent}"></div>
             <div class="twas-row"><span class="twas-text" data-i18n="chatMem"></span><input type="number" id="twas-time" class="twas-input" min="10" max="600" step="10" value="${config.timeWindowSec}"></div>
             <div class="twas-divider"></div>
@@ -1091,6 +1304,13 @@
                 </div>
             </div>
             <div class="twas-divider"></div>
+            <div class="twas-list-section" id="twas-list-text-black">
+                <div class="twas-list-header"><span class="twas-list-arrow">▶</span><span data-i18n="textBlacklist"></span></div>
+                <div class="twas-list-body">
+                    <textarea id="twas-text-blacklist" class="twas-textarea" rows="3"></textarea>
+                    <div class="twas-list-hint" data-i18n="textBlacklistHint"></div>
+                </div>
+            </div>
             <div class="twas-list-section" id="twas-list-black">
                 <div class="twas-list-header"><span class="twas-list-arrow">▶</span><span data-i18n="blacklist"></span></div>
                 <div class="twas-list-body">
@@ -1137,6 +1357,7 @@
         document.body.appendChild(infoOverlay);
 
         menu.querySelector('#twas-emote-mode').value = config.emoteOnlyMode || 'off';
+        menu.querySelector('#twas-text-blacklist').value = config.textBlacklist;
         menu.querySelector('#twas-blacklist').value = config.blacklist;
         menu.querySelector('#twas-whitelist').value = config.whitelist;
         menu.querySelector('#twas-graylist').value = config.graylist;
@@ -1190,6 +1411,12 @@
         bindToggle('#twas-lowvar', 'blockLowVariety');
         bindToggle('#twas-selfrep', 'blockSelfRepeat');
         bindToggle('#twas-log', 'logToConsole');
+        menu.querySelector('#twas-rate').addEventListener('change', (e) => {
+            config.showMessageRate = e.target.checked;
+            rateTimes = [];
+            saveConfig();
+            updateMessageRate();
+        });
         bindToggle('#twas-links', 'ignoreLinks');
         bindToggle('#twas-mentions', 'ignoreMentions');
 
@@ -1218,6 +1445,7 @@
         };
         bindNumber('#twas-maxrep', 'maxRepeats', 1, 20);
         bindNumber('#twas-intrep', 'maxInternalRepeats', 1, 10);
+        bindNumber('#twas-emoji-limit', 'maxSameEmoji', 0, 100);
         bindNumber('#twas-sim', 'similarityPercent', 50, 100);
         bindNumber('#twas-time', 'timeWindowSec', 10, 600);
 
@@ -1232,6 +1460,14 @@
             ta.addEventListener('change', updateList);
             ta.addEventListener('blur', updateList);
         };
+        const textBlacklistInput = menu.querySelector('#twas-text-blacklist');
+        const updateTextBlacklist = () => {
+            config.textBlacklist = textBlacklistInput.value;
+            parsedTextBlacklist = parseTextBlacklist(config.textBlacklist);
+            saveConfig();
+        };
+        textBlacklistInput.addEventListener('input', updateTextBlacklist);
+        textBlacklistInput.addEventListener('change', updateTextBlacklist);
         bindList('#twas-blacklist', 'blacklist', (s) => parsedBlacklist = s);
         bindList('#twas-whitelist', 'whitelist', (s) => parsedWhitelist = s);
         bindList('#twas-graylist', 'graylist', (s) => parsedGraylist = s);
@@ -1241,6 +1477,7 @@
         menu.querySelector('#twas-defaults').addEventListener('click', () => {
             const curLang = config.lang;
             config = { ...DEFAULT_CONFIG, lang: curLang, langBlacklist: [], langWhitelist: [] };
+            parsedTextBlacklist = parseTextBlacklist(config.textBlacklist);
             parsedBlacklist = parseList(config.blacklist);
             parsedWhitelist = parseList(config.whitelist);
             parsedGraylist = parseList(config.graylist);
@@ -1273,9 +1510,20 @@
         if (container && container !== currentChatContainer) {
             if (chatObserver) chatObserver.disconnect();
             currentChatContainer = container;
+            rateTimes = [];
+            updateMessageRate();
             chatObserver = new MutationObserver((muts) => {
-                for (const mut of muts) for (const node of muts.addedNodes || mut.addedNodes) {
-                    if (node.nodeType === 1) processMessageNode(node);
+                const selector = '.chat-line__message, .seventv-message';
+                for (const mut of muts) for (const node of mut.addedNodes) {
+                    if (node.nodeType !== 1) continue;
+                    const messages = [];
+                    if (node.matches(selector)) messages.push(node);
+                    messages.push(...node.querySelectorAll(selector));
+                    for (const message of messages) {
+                        // Nested 7TV/Twitch wrappers represent the same chat line.
+                        if (message.parentElement?.closest(selector)) continue;
+                        processMessageNode(message);
+                    }
                 }
             });
             chatObserver.observe(currentChatContainer, { childList: true, subtree: true });
@@ -1285,6 +1533,14 @@
     // === INITIALIZATION ===
     attachChatObserver();
     createUI();
+
+    const rateInterval = setInterval(() => {
+        if (location.pathname !== ratePath) {
+            ratePath = location.pathname;
+            rateTimes = [];
+        }
+        updateMessageRate();
+    }, 1000);
 
     const mainInterval = setInterval(() => {
         attachChatObserver();
@@ -1301,6 +1557,7 @@
     // === CLEANUP FUNCTION ===
     window.__twAntiSpamCleanup = function() {
         clearInterval(mainInterval);
+        clearInterval(rateInterval);
         if (chatObserver) chatObserver.disconnect();
         document.removeEventListener('click', handleDocClick);
         document.removeEventListener('keydown', handleEscape);
